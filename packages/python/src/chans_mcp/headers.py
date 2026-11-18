@@ -24,6 +24,10 @@ _TOKEN = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 
 
 def request_headers(env, extra=()):
+    if any(name in env for name in ("CF-Access-Client-Id", "CF-Access-Client-Secret")):
+        raise ValueError(
+            "Use CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in env; hyphenated Cloudflare names are HTTP header names."
+        )
     headers = {}
     names = set()
     size = 0

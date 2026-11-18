@@ -61,6 +61,9 @@ class Endpoint(ThreadingHTTPServer):
         self.sse = False
         self.disconnect = False
         self.stateful = False
+        self.failure_status = None
+        self.failure_headers = {}
+        self.failure_type = "application/json"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -78,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         if sse:
             raw = b"event: message\ndata: " + raw + b"\n\n"
         self.send_response(status)
-        self.send_header("Content-Type", "text/event-stream" if sse else "application/json")
+        self.send_header("Content-Type", "text/event-stream" if sse else self.server.failure_type)
         self.send_header("Content-Length", str(len(raw)))
         for key, value in (extra or {}).items():
             self.send_header(key, value)
@@ -108,6 +111,13 @@ class Handler(BaseHTTPRequestHandler):
         self.server.messages.append((message, dict(self.headers)))
         self.server.received.set()
         if not self.check_access():
+            return
+        if self.server.failure_status is not None:
+            self.reply(
+                self.server.failure_status,
+                {"detail": "private-remote-body"},
+                extra=self.server.failure_headers,
+            )
             return
         if self.server.redirect_target:
             self.reply(307, extra={"Location": self.server.redirect_target})
@@ -632,6 +642,114 @@ class Contract(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
                 self.assertNotIn("secret-invalid-key", result.stderr)
+
+    def test_connection_errors_are_specific_and_do_not_leak_remote_content(self):
+        cases = [
+            (401, {}, "application/json", "authentication failed"),
+            (403, {}, "application/json", "access denied"),
+            (
+                302,
+                {
+                    "Location": "https://team.cloudflareaccess.com/cdn-cgi/access/login?secret=redirect-secret"
+                },
+                "text/html",
+                "Cloudflare blocked",
+            ),
+            (403, {"Server": "cloudflare"}, "text/html", "Cloudflare blocked"),
+            (403, {"CF-Mitigated": "challenge"}, "text/html", "Cloudflare blocked"),
+            (
+                307,
+                {"Location": "https://elsewhere.invalid/private?secret=redirect-secret"},
+                "application/json",
+                "endpoint redirected",
+            ),
+            (404, {}, "application/json", "Wrong MCP endpoint"),
+            (405, {}, "application/json", "Wrong MCP endpoint"),
+            (406, {}, "application/json", "Wrong MCP endpoint"),
+            (415, {}, "application/json", "Wrong MCP endpoint"),
+            (400, {}, "application/json", "protocol compatibility"),
+            (429, {}, "application/json", "rate limit"),
+            (502, {}, "text/html", "server or gateway failed"),
+            (200, {}, "text/html", "web page instead of protocol data"),
+        ]
+        for name, command in COMMANDS.items():
+            for status, headers, content_type, expected in cases:
+                for mode in ("bridge", "doctor"):
+                    with (
+                        self.subTest(implementation=name, status=status, mode=mode),
+                        endpoint() as (server, url),
+                    ):
+                        server.failure_status = status
+                        server.failure_headers = headers
+                        server.failure_type = content_type
+                        peer = Peer(
+                            command, url, extra_args=("doctor",) if mode == "doctor" else ()
+                        )
+                        try:
+                            if mode == "bridge":
+                                peer.send(
+                                    {
+                                        "id": "init",
+                                        "method": "initialize",
+                                        "params": {
+                                            "protocolVersion": "2025-11-25",
+                                            "capabilities": {},
+                                            "clientInfo": {"name": "fixture", "version": "1"},
+                                        },
+                                    }
+                                )
+                            if mode == "doctor":
+                                peer.process.wait(timeout=10)
+                            else:
+                                deadline = time.monotonic() + 8
+                                while time.monotonic() < deadline and not peer.errors:
+                                    time.sleep(0.01)
+                                self.assertTrue(
+                                    peer.errors,
+                                    "Bridge must report the error before the host closes stdin",
+                                )
+                        finally:
+                            peer.stop()
+                        diagnostic = "".join(peer.errors)
+                        self.assertNotEqual(peer.process.returncode, 0)
+                        self.assertEqual(peer.output, [])
+                        self.assertIn(expected, diagnostic)
+                        self.assertIn("operation status", diagnostic)
+                        for secret in (
+                            "fixture-key",
+                            "private-remote-body",
+                            "redirect-secret",
+                            "elsewhere.invalid",
+                        ):
+                            self.assertNotIn(secret, diagnostic)
+                        self.assertEqual(
+                            len([m for m, _ in server.messages if m.get("method") == "initialize"]),
+                            1,
+                        )
+
+    def test_hyphenated_cloudflare_environment_names_fail_before_network(self):
+        for name, command in COMMANDS.items():
+            with self.subTest(implementation=name), endpoint() as (server, url):
+                result = subprocess.run(
+                    command + ["doctor"],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **clean_environment(),
+                        "CHANS_API_KEY": "fixture-key",
+                        "CHANS_MCP_URL": url,
+                        "CF-Access-Client-Id": "hidden-id",
+                        "CF-Access-Client-Secret": "hidden-secret",
+                    },
+                    timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("CF_ACCESS_CLIENT_ID", result.stderr)
+                self.assertIn("hyphenated", result.stderr)
+                self.assertNotIn("hidden-", result.stderr)
+                self.assertEqual(server.http_requests, [])
 
     def test_cli_errors_do_not_echo_header_secrets(self):
         for name, command in COMMANDS.items():

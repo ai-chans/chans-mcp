@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { bridge, configuration, doctor, VERSION } from './bridge.js';
+import { bridge, configuration, doctor, VERSION, ConnectionError } from './bridge.js';
 import { ConfigurationError } from './headers.js';
 
 let parsed;
@@ -30,7 +30,7 @@ if (parsed && process.exitCode !== 2) {
       else await bridge(config);
     } catch (error) {
       // Never print raw HTTP/SDK errors or command-line values.
-      console.error(error instanceof ConfigurationError ? error.message :
+      console.error(error instanceof ConfigurationError || error instanceof ConnectionError ? error.message :
         'Chans MCP connection failed. Check credentials, endpoint and connectivity. Check operation status before retrying an interrupted tool call.');
       process.exitCode = 1;
     }

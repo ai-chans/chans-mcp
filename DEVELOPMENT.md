@@ -41,3 +41,16 @@ This repository uses a single `main` branch. Related repositories:
 [Core](https://github.com/ai-chans/core) and
 [frontend and documentation](https://github.com/ai-chans/frontend) require organization
 access. They own product behavior and product-facing documentation respectively.
+
+## Connection diagnostics
+
+Response observers inspect status and selected headers only; they do not consume bodies,
+rewrite protocol messages or add preflight requests. SDKs retain HTTP/session behavior.
+A 403 alone is ambiguous; identify Cloudflare only from its login redirect or challenge/HTML
+response evidence. Reports use fixed text and never include returned bodies, redirect URLs
+or credential values. Generic closures remain distinct from a confirmed auth failure.
+
+The shared suite exercises diagnostics in serving and doctor modes, environment-name
+mistakes, secret redaction, redirect isolation and no replay of tool POSTs on both launchers.
+New-protocol and OAuth support are outside this change; use the documented compatibility
+contract rather than treating a valid transport name as full latest-spec conformance.

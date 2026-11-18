@@ -9,6 +9,9 @@ const managed = new Set([
 const invalidName = /[^!#$%&'*+.^_`|~0-9A-Za-z-]/;
 
 export function requestHeaders(env, extra = []) {
+  if (["CF-Access-Client-Id", "CF-Access-Client-Secret"].some(name => Object.hasOwn(env, name))) {
+    throw new ConfigurationError('Use CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in env; hyphenated Cloudflare names are HTTP header names.');
+  }
   const headers = {};
   const names = new Set();
   let size = 0;

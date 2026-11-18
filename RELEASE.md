@@ -1,8 +1,9 @@
 # Releasing Chans MCP
 
 The packages are `@ai-chans/mcp` on npm and `chans-mcp` on PyPI. All source work uses
-`main`; releases use immutable `vX.Y.Z` tags. Version `0.1.0` is published on both
-registries. The one-time setup below documents how to recreate the registry trust.
+`main`; releases use immutable `vX.Y.Z` tags. Version `0.1.5` is published on both
+registries (verified 18 November 2026). Version `0.1.6` prepares sanitized connection
+diagnostics; committing it does not publish it. The one-time setup below documents how to recreate the registry trust.
 
 ## One-time registry setup
 
