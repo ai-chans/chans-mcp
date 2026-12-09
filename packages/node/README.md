@@ -1,7 +1,7 @@
 # Chans MCP
 
-Connect your MCP client to Chans to request a call with a goal, then read its outcome.
-Get a workspace API key from **Developer settings → API keys** with **Start calls** enabled.
+Connect your MCP client to manage permitted workspace resources, request calls with explicit goals, and read their outcomes.
+Get a workspace API key from **Developer settings → API keys** with the permissions needed for your task. Enable **Start calls** only to place calls; management requires explicitly selected workspace management scopes.
 The calling workflow needs `agents:read`, `runs:create` and `runs:read`; stopping a call also needs `runs:cancel`.
 
 ## Request a call and retrieve the output
@@ -17,6 +17,16 @@ A disconnected client does not prove that a submitted call failed. Check its sta
 retrying; reuse the same `request_id` and arguments for the same intended call. Do not create
 another call just to retrieve an outcome. The launcher forwards Core's current tool schemas;
 it adds no separate calling workflow or tool catalog.
+
+## Manage agents and knowledge
+
+The launcher forwards the server's current tool catalog without copying it. Calling access alone does not allow editing an agent. An owner or admin must explicitly grant workspace management scopes; keys restricted to one published agent remain calling-only.
+
+Use `get_agent` → `update_agent_draft` → `publish_agent` → `list_agent_versions`. Updates include voice, general instructions, the incoming goal, greetings, knowledge selections and permitted tool connections. Supply `expected_updated_at` from the current draft. Atomic save-and-publish additionally requires publication permission. General instructions apply to both call directions; each outgoing request supplies its own objective.
+
+Knowledge is workspace-owned: use `list_knowledge`, `get_knowledge`, `create_knowledge`, `update_knowledge`, `prepare_knowledge` and `delete_knowledge`. Preparing a source does not publish an agent; republish each agent that should adopt the prepared revision. Management tools use structured document content. Source updates require the current timestamp.
+
+The management catalog also includes draft creation/listing, available voices, integrations, runtime inspection and dependency-checked agent deletion. Management permissions are separate from call-starting and call-stopping permissions. See the [tool names, arguments and permissions](https://www.chans.ai/docs/reference/mcp#manage-agents-and-workspace-knowledge) before granting access. The authenticated connection determines the workspace; MCP callers do not supply a workspace ID.
 
 ## Connect directly over HTTP (recommended)
 
@@ -284,8 +294,7 @@ Version 0.1.5 already supports the underscore `env` configuration above.
 This is a thin stdio-to-Streamable-HTTP bridge using official SDK transports. The tested
 compatibility contract is handshake-based MCP `2025-11-25`, including JSON/SSE results,
 negotiated protocol headers, pagination, sessions and cancellation. It is not a claim of
-full compatibility with the newer handshake-free `2026-07-28` revision. Chans uses
-preconfigured workspace API keys, not an OAuth discovery/login service.
+full compatibility with the newer handshake-free `2026-07-28` revision. This stdio launcher uses preconfigured workspace API keys. OAuth-capable clients can connect directly to the hosted server using its discovery and approval flow.
 
 For this call-and-result workflow, use a compatible client mode; no custom tasks protocol
 or extra polling service is needed. The bridge never rewrites schemas/results or replays
